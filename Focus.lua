@@ -24,6 +24,9 @@ ns.defaults.focus = {
     right = "percent",
     raidMark = true,
     cast = { enabled = true, height = 2, gap = 6, showTime = true },
+    -- Its status effects under the bar (and under the cast's texts); timers, spacing and font are
+    -- the target bar's. Settings on the Status page.
+    auras = { enabled = true, mode = "all", size = 20, max = 8 },
 }
 
 local MANA_NAME = type(MANA) == "string" and MANA or "Mana"
@@ -58,6 +61,7 @@ function Focus:Init()
     self.mark = Text(frame, "RIGHT") -- a FontString: which mark it is can be secret
     self.mark:SetPoint("RIGHT", self.left, "LEFT", -3, 0)
     self:BuildCast()
+    self.auras = ns.Auras.New("focus", function() return Settings().auras end)
 
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     pcall(frame.RegisterEvent, frame, "PLAYER_FOCUS_CHANGED")
@@ -72,6 +76,7 @@ function Focus:Init()
     frame:SetScript("OnEvent", function(_, event, _, _, _, interruptedBy)
         if event == "PLAYER_FOCUS_CHANGED" then
             self:Update(true)
+            self.auras:UnitChanged()
         elseif event == "PLAYER_REGEN_ENABLED" then
             if self.clicksPending then self:SetupClicks() end
         elseif event:find("^UNIT_SPELLCAST") then
@@ -162,6 +167,10 @@ function Focus:Apply()
         ns.Media:SetFont(fontString, text.font, math.max(8, cfg.textSize - 1), text.outline)
         fontString:SetTextColor(1, 0.95, 0.85)
     end
+
+    -- Below the cast's texts when there's a cast line, so the icons stay put whether it's casting or not.
+    local below = castCfg.enabled and (castCfg.gap + castCfg.height + 3 + math.max(8, cfg.textSize - 1) + 4) or 6
+    self.auras:Apply(frame, self.gauge.bar, below, cfg.width, not cfg.enabled)
 
     self:SetupClicks()
     self:Update(true)

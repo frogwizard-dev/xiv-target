@@ -64,6 +64,7 @@ local ICON_ORDER = { "class", "raid", "leader", "role", "pvp", "quest" } -- near
 ------------------------------------------------------------------------------
 
 function Target:Init()
+    self.auras = ns.Auras.New("target", function() return ns.db.auras end)
     local frame = CreateFrame("Frame", "XIVTargetFrame", UIParent)
     frame:SetHeight(26)
     frame:SetClampedToScreen(true)
@@ -115,7 +116,7 @@ function Target:Init()
     frame:SetScript("OnEvent", function(_, event, _, _, _, interruptedBy)
         if event == "PLAYER_TARGET_CHANGED" then
             self:Update(true)
-            ns.Auras:TargetChanged()
+            self.auras:UnitChanged()
         elseif event == "PLAYER_REGEN_ENABLED" then
             if self.clicksPending then self:SetupClicks() end
         elseif event:find("^UNIT_SPELLCAST") then
@@ -393,7 +394,7 @@ function Target:Apply()
     self.chevrons:SetPoint("CENTER", self.gauge.bar, "RIGHT", db.tot.gap / 2, 0)
 
     self:ApplyCombo()
-    ns.Auras:Apply(frame, self.gauge.bar, 6 + self:PowerDrop() + self:ComboDrop())
+    self.auras:Apply(frame, self.gauge.bar, 6 + self:PowerDrop() + self:ComboDrop(), db.width)
     self:SetupClicks()
     self:Update(true)
     -- A font file is loaded on first use, and text set in that same moment can render blank;

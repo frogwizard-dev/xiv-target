@@ -1,5 +1,9 @@
 # XIVTarget
 
+## 0.8.0
+
+- Your focus shows its status effects under its bar, like the target bar: your own debuffs first, then others' debuffs and its buffs (or only your debuffs). Their own icon size and count; set them at the bottom of the Status page. On to start with.
+
 ## 0.7.1
 
 - An interrupted channel on your target or focus shows red "Interrupted", and a red bar no longer carries over to your new target.

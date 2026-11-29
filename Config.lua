@@ -115,7 +115,15 @@ function Config:BuildAuras(page)
     place(Stepper(page, "Icon size", 14, 48, 2, auras, "size"), 26)
     place(Stepper(page, "Max per group", 1, 40, 1, auras, "max"), 26)
     place(Stepper(page, "Spacing", 0, 12, 1, auras, "spacing"), 32)
-    place(Dropdown(page, "Timer & stack font", function() return ns.Media:List("font") end, auras, "font"), 30)
+    place(Dropdown(page, "Timer & stack font", function() return ns.Media:List("font") end, auras, "font"), 34)
+
+    local focus = ns.db.focus.auras
+    place(Label(page, "Focus bar"), 22)
+    place(Checkbox(page, "Show status effects under the focus bar", focus, "enabled"), 34)
+    place(Dropdown(page, "Show", AURA_MODES, focus, "mode"), 32)
+    place(Stepper(page, "Icon size", 14, 48, 2, focus, "size"), 26)
+    place(Stepper(page, "Max per group", 1, 40, 1, focus, "max"), 26)
+    place(Help(page, "Timers, spacing and font are the target's (above).", HELP_WIDTH), 24, 4)
 end
 
 function Config:BuildIcons(page)

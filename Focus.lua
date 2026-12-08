@@ -64,21 +64,15 @@ function Focus:Init()
     self.auras = ns.Auras.New("focus", function() return Settings().auras end)
 
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    pcall(frame.RegisterEvent, frame, "PLAYER_FOCUS_CHANGED")
-    pcall(frame.RegisterEvent, frame, "RAID_TARGET_UPDATE")
-    for _, event in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_LEVEL",
-        "UNIT_FACTION", "UNIT_FLAGS", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
-        pcall(frame.RegisterUnitEvent, frame, event, "focus")
-    end
-    for _, event in ipairs(Cast.EVENTS) do
-        pcall(frame.RegisterUnitEvent, frame, event, "focus")
-    end
+    -- The rest: in Apply, only while the bar is on.
     frame:SetScript("OnEvent", function(_, event, _, _, _, interruptedBy)
         if event == "PLAYER_FOCUS_CHANGED" then
             self:Update(true)
             self.auras:UnitChanged()
         elseif event == "PLAYER_REGEN_ENABLED" then
             if self.clicksPending then self:SetupClicks() end
+        elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+            self:UpdateHealth()
         elseif event:find("^UNIT_SPELLCAST") then
             self:UpdateCast(event, interruptedBy)
         else
@@ -136,10 +130,54 @@ end
 -- Settings
 ------------------------------------------------------------------------------
 
+-- What the bar hears: nothing while it's off; your focus's power only while a text shows it.
+local FOCUS_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_FACTION", "UNIT_FLAGS" }
+local POWER_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
+
+local function Hear(frame, events, on, unit)
+    for _, event in ipairs(events) do
+        if not on then
+            pcall(frame.UnregisterEvent, frame, event)
+        elseif unit then
+            pcall(frame.RegisterUnitEvent, frame, event, unit)
+        else
+            pcall(frame.RegisterEvent, frame, event)
+        end
+    end
+end
+
+function Focus:Listen()
+    local frame, cfg = self.frame, Settings()
+    local on = cfg.enabled and true or false
+    if on ~= self.listening then
+        self.listening = on
+        Hear(frame, { "PLAYER_FOCUS_CHANGED", "RAID_TARGET_UPDATE" }, on)
+        Hear(frame, FOCUS_EVENTS, on, "focus")
+        Hear(frame, Cast.EVENTS, on, "focus")
+    end
+    local power = on and (FrogLib.Unit.UsesPower(cfg.left) or FrogLib.Unit.UsesPower(cfg.right)) and true or false
+    if power ~= self.hearingPower then
+        self.hearingPower = power
+        Hear(frame, POWER_EVENTS, power, "focus")
+    end
+end
+
+-- Health events: the gauge and the texts above it.
+function Focus:UpdateHealth()
+    local cfg = Settings()
+    if not (self.frame and cfg.enabled and UnitExists("focus")) then return end
+    self.gauge:SetValues(UnitHealth("focus"), UnitHealthMax("focus"))
+    -- Only the texts that show health (a name alone stays as it is).
+    local Uses = FrogLib.Unit.UsesHealth
+    if Uses(cfg.left) then ns.SetUnitText(self.left, cfg.left, "focus") end
+    if Uses(cfg.right) then ns.SetUnitText(self.right, cfg.right, "focus") end
+end
+
 function Focus:Apply()
     local frame = self.frame
     if not frame then return end
     local db, cfg, text = ns.db, Settings(), ns.db.text
+    self:Listen()
     frame:SetScale(cfg.scale)
     frame:SetWidth(cfg.width)
     frame:SetHeight(cfg.textSize + 6 + cfg.height)
@@ -240,7 +278,8 @@ function Focus.BuildPage(page, UI)
     local cast = settings.cast
     local place = UI.Placer()
     place(UI.Checkbox(page, "A bar for my focus", settings, "enabled"), 28)
-    place(UI.Checkbox(page, "Hide Blizzard's focus frame while it's on", settings, "hideBlizzard"), 34)
+    place(UI.Checkbox(page, "Hide Blizzard's focus frame while it's on", settings, "hideBlizzard"), 28)
+    place(UI.Position(page, "Position", function() return Focus.frame end, settings, "point"), 32)
     place(UI.Stepper(page, "Scale", 0.5, 2, 0.05, settings, "scale", "%.2f"), 26)
     place(UI.Stepper(page, "Width", 80, 600, 10, settings, "width"), 26)
     place(UI.Stepper(page, "Bar height", 2, 20, 1, settings, "height"), 26)
@@ -254,6 +293,6 @@ function Focus.BuildPage(page, UI)
     place(UI.Stepper(page, "Gap under the bar", 0, 30, 1, cast, "gap"), 26)
     place(UI.Checkbox(page, "Show remaining cast time", cast, "showTime"), 30)
     place(UI.Help(page, "The texts take the same words as the target bar's (Text page). Texture, font, "
-        .. "colouring and clicks are the target bar's too. Unlock (Bar page) to drag it: a sample shows "
-        .. "with no focus.", 420), 44, 4)
+        .. "colouring and clicks are the target bar's too. Position is its middle from the middle of the "
+        .. "screen; or unlock (Bar page) and drag it: a sample shows with no focus.", 420), 44, 4)
 end

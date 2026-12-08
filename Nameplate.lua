@@ -13,39 +13,44 @@ local function Restore()
     hidden = nil
 end
 
-local function Fade()
+-- The target's plate faded and any other given back, written only when the target's plate changes (or `force`: a
+-- plate just handed to a unit may have had its opacity reset). Under the gamepad interface plates are left alone: a
+-- nameplate touched by an addon gets the game's interact targeting forbidden there.
+local function Fade(force)
+    local plate = not FrogLib.Util.GamepadUI() and C_NamePlate.GetNamePlateForUnit("target") or nil
+    if plate == hidden and not force then return end
     Restore()
-    local plate = C_NamePlate.GetNamePlateForUnit("target")
     if plate then
         plate:SetAlpha(0)
         hidden = plate
     end
 end
 
-local EVENTS = { "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_ENTERING_WORLD" }
+local EVENTS = { "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_ENTERING_WORLD",
+    "INPUT_DEVICE_INTERFACE_TRANSITION" }
 
 local function Update()
     local on = ns.db and ns.db.hideTargetPlate and true or false
     if on ~= listening then
         listening = on
         for _, event in ipairs(EVENTS) do
-            if on then events:RegisterEvent(event) else events:UnregisterEvent(event) end
+            if on then pcall(events.RegisterEvent, events, event) else pcall(events.UnregisterEvent, events, event) end
         end
     end
     if on then Fade() else Restore() end
 end
 ns.UpdateTargetPlate = Update
 
-events:SetScript("OnEvent", function(_, event, unit)
-    if event == "NAME_PLATE_UNIT_REMOVED" then
-        local plate = C_NamePlate.GetNamePlateForUnit(unit)
-        if plate and plate == hidden then Restore() end
-    elseif event == "NAME_PLATE_UNIT_ADDED" then
-        -- Your target's plate come into view: the plate frames compared (whether two units are the same can be
-        -- secret, and is never tested).
-        local plate = C_NamePlate.GetNamePlateForUnit(unit)
-        if plate and plate == C_NamePlate.GetNamePlateForUnit("target") then Fade() end
+-- Any plate coming or going: the target's looked up again, so the plate we faded is given back once it's no longer
+-- the target's (whether the target still finds it at its removal or not, it's given back by the time the game hands
+-- it to another unit: that unit's arrival looks again). A plate arriving is faded even if it's the one we faded
+-- already. The plate frames are compared: whether two units are the same can be secret, and is never tested. The
+-- gamepad interface's switch is read a frame later, once it's done.
+local function FadeLater() Fade() end
+events:SetScript("OnEvent", function(_, event)
+    if event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
+        C_Timer.After(0, FadeLater)
     else
-        Fade()
+        Fade(event == "NAME_PLATE_UNIT_ADDED")
     end
 end)

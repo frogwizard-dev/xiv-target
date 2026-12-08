@@ -1,5 +1,14 @@
 # XIVTarget
 
+## 0.8.1
+
+- **Type where things go**: the Bar and Focus pages have a Position row, x and y of the bar's middle from the middle of the screen (right and up are +), so the target bar can mirror XIV Player's exactly (x 300 against its -300, say). Type a number and press Enter, or use - and + (shift-click for 10); the numbers follow along while you drag. Every number in the settings can be typed now as well as stepped with - and +: click it, type, press Enter (Escape puts it back).
+
+- **Lighter**: a health change redraws only the bar and the texts over it that show health or level, not the name, icons and power too; your target's power is heard only while the power gauge or a text shows it; the target of target is looked at only while the target bar shows, and not at all while there's none; the focus bar listens to nothing while it's off; the status rows are made once and changed in place.
+- Hiding your target's nameplate follows the gamepad interface being turned on or off mid-session (under it, plates are left alone).
+
+- **What's new box**: the first login after an update shows what changed since the version you last played, in a box you close with Escape (one box for every Frog Wizard addon that updated); with the gamepad interface on, one line in chat instead ("XIVTarget updated to 0.8.1 - what's new: /xiv"). The settings have a new News page with this version's notes and the two before, and XIVTarget's page in Options > AddOns shows this version's. Nothing on a new install, and in a fight it waits until it's over.
+
 ## 0.8.0
 
 - Your focus shows its status effects under its bar, like the target bar: your own debuffs first, then others' debuffs and its buffs (or only your debuffs). Their own icon size and count; set them at the bottom of the Status page. On to start with.

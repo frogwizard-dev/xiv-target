@@ -28,9 +28,12 @@ function Config:BuildBar(page)
     local place = Placer()
     place(Checkbox(page, "Unlock to move (drag the bar; shows a preview)",
         function() return not db.locked end, function(value) db.locked = not value end), 28)
+    place(UI.Position(page, "Position", function() return ns.Target.frame end, db, "point"), 26)
+    place(Help(page, "Where the middle of the bar sits, from the middle of the screen (right and up are +). "
+        .. "Type a number and press Enter, or drag the bar while it's unlocked.", HELP_WIDTH), 32)
     place(Checkbox(page, "Click to target, right-click for the menu", db, "clicks"), 28)
     place(Checkbox(page, "Hide Blizzard's target frame", db, "hideTargetFrame"), 28)
-    place(Checkbox(page, "Hide your target's nameplate (only the bar shows for it)", db, "hideTargetPlate"), 34)
+    place(Checkbox(page, "Hide your target's nameplate (only the bar shows; not with a gamepad)", db, "hideTargetPlate"), 34)
     place(Stepper(page, "Scale", 0.5, 2, 0.05, db, "scale", "%.2f"), 26)
     place(Stepper(page, "Width", 150, 900, 10, db, "width"), 26)
     place(Stepper(page, "Bar height", 2, 20, 1, db, "height"), 32)
@@ -159,7 +162,7 @@ function Config:Build()
         { "auras", "Status", function(page) self:BuildAuras(page) end },
         { "icons", "Icons", function(page) self:BuildIcons(page) end },
         { "focus", "Focus", function(page) ns.Focus.BuildPage(page, UI) end },
-    }, { tabWidth = 66, tabGap = 3, fitTabs = true })
+    }, { tabWidth = 66, tabGap = 3, fitTabs = true, news = "XIVTarget", newsLabel = "News" })
 end
 
 function Config:Toggle()

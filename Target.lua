@@ -22,6 +22,11 @@ local FAKE_TOT = {
 }
 
 local POWER_EVENTS = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true }
+local HEALTH_EVENTS = { UNIT_HEALTH = true, UNIT_MAXHEALTH = true, UNIT_ABSORB_AMOUNT_CHANGED = true }
+-- Who leads, marks and roles: only the icons change.
+local ICON_EVENTS = { RAID_TARGET_UPDATE = true, PARTY_LEADER_CHANGED = true, GROUP_ROSTER_UPDATE = true,
+    PLAYER_ROLES_ASSIGNED = true }
+local TEXT_KEYS = { "left", "right" }
 
 -- "xiv": FFXIV's (FrogLib.Color.XIV). "reaction": tapped grey, players in their class colour,
 -- then hostile red / neutral yellow / friendly green; `color` when the game won't say.
@@ -96,7 +101,7 @@ function Target:Init()
 
     frame:RegisterEvent("PLAYER_TARGET_CHANGED")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    for _, event in ipairs({ "RAID_TARGET_UPDATE", "PARTY_LEADER_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do
+    for event in pairs(ICON_EVENTS) do
         pcall(frame.RegisterEvent, frame, event)
     end
     pcall(frame.RegisterUnitEvent, frame, "UNIT_CLASSIFICATION_CHANGED", "target")
@@ -107,9 +112,7 @@ function Target:Init()
     frame:RegisterUnitEvent("UNIT_LEVEL", "target")
     frame:RegisterUnitEvent("UNIT_FACTION", "target")
     frame:RegisterUnitEvent("UNIT_FLAGS", "target") -- entering/leaving combat recolours the bar
-    for event in pairs(POWER_EVENTS) do
-        pcall(frame.RegisterUnitEvent, frame, event, "target")
-    end
+    -- Power: in Apply, only while something shows it.
     for _, event in ipairs(Cast.EVENTS) do
         pcall(frame.RegisterUnitEvent, frame, event, "target")
     end
@@ -119,26 +122,38 @@ function Target:Init()
             self.auras:UnitChanged()
         elseif event == "PLAYER_REGEN_ENABLED" then
             if self.clicksPending then self:SetupClicks() end
+        elseif HEALTH_EVENTS[event] then
+            self:UpdateHealth()
         elseif event:find("^UNIT_SPELLCAST") then
             self:UpdateCast(event, interruptedBy)
         elseif POWER_EVENTS[event] then
             self:UpdatePower(false)
             self:UpdatePowerWords()
+        elseif ICON_EVENTS[event] then
+            if UnitExists("target") then self:UpdateIcons("target") end
         else
             self:Update(false)
         end
     end)
 
-    -- Target of target has no events of its own, so poll it a few times a second: a new one (or one that can't be told
-    -- apart, its GUID secret) drawn in full, and the same one in full once a second, only its health between.
+    -- Target of target has no events of its own, so poll it a few times a second (only while the target bar shows):
+    -- a new one (or one that can't be told apart, its GUID secret) drawn in full, and the same one in full once a
+    -- second, only its health between. None: hidden once, then nothing till one comes.
     local elapsed, lastGUID, lastFull = 0, nil, 0
     frame:SetScript("OnUpdate", function(_, sinceLast)
         elapsed = elapsed + sinceLast
         if elapsed <= 0.2 then return end
         elapsed = 0
+        if not ns.db.tot.enabled then return end
         local guid, now = UnitGUID("targettarget"), GetTime()
-        if issecret(guid) or guid == nil or guid ~= lastGUID or now - lastFull >= 1 or not self.tot:IsShown() then
-            lastGUID, lastFull = not issecret(guid) and guid or nil, now
+        local secret = issecret(guid)
+        if not secret and guid == nil then
+            if lastGUID ~= false then
+                lastGUID = false
+                self:UpdateToT()
+            end
+        elseif secret or guid ~= lastGUID or now - lastFull >= 1 or not self.tot:IsShown() then
+            lastGUID, lastFull = not secret and guid or nil, now
             self:UpdateToT()
         else
             self.tot.gauge:SetValues(UnitHealth("targettarget"), UnitHealthMax("targettarget"))
@@ -348,9 +363,29 @@ function Target:PlaceToTName()
     end
 end
 
+-- Power heard only while something shows it: the power gauge, or a text above the bar with a power word in it.
+function Target:ListenPower()
+    local db, frame = ns.db, self.frame
+    local want = db.power.enabled or FrogLib.Unit.UsesPower(db.text.left) or FrogLib.Unit.UsesPower(db.text.right)
+    want = want and true or false
+    if want == self.hearingPower then return end
+    self.hearingPower = want
+    if want then
+        -- Every change once: UNIT_POWER_FREQUENT has them all (UNIT_POWER_UPDATE only on a client without it).
+        if not pcall(frame.RegisterUnitEvent, frame, "UNIT_POWER_FREQUENT", "target") then
+            pcall(frame.RegisterUnitEvent, frame, "UNIT_POWER_UPDATE", "target")
+        end
+        pcall(frame.RegisterUnitEvent, frame, "UNIT_MAXPOWER", "target")
+        pcall(frame.RegisterUnitEvent, frame, "UNIT_DISPLAYPOWER", "target")
+    else
+        for event in pairs(POWER_EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
+    end
+end
+
 function Target:Apply()
     local db, text = ns.db, ns.db.text
     local frame = self.frame
+    self:ListenPower()
     frame:SetScale(db.scale)
     frame:SetWidth(db.width)
     frame:ClearAllPoints()
@@ -441,10 +476,25 @@ function Target:Update(instant)
     end
 end
 
+-- Health events: the gauge and the texts above it, nothing else (colour, icons and power have events of their own).
+function Target:UpdateHealth()
+    if not UnitExists("target") then return end -- the unlocked sample keeps its own numbers
+    local db, gauge = ns.db, self.gauge
+    local max = UnitHealthMax("target")
+    gauge:SetValues(UnitHealth("target"), max)
+    -- The shield total can be secret; it only ever goes into the gauge's status bars.
+    gauge:SetAbsorb((UnitGetTotalAbsorbs and UnitGetTotalAbsorbs("target")) or 0, max)
+    -- Only the texts that show health (a name alone stays as it is).
+    for _, key in ipairs(TEXT_KEYS) do
+        local template = db.text[key]
+        if FrogLib.Unit.UsesHealth(template) then ns.SetUnitText(self[key], template, "target") end
+    end
+end
+
 -- The texts above the bar again when the power changes, if they show any of it.
 function Target:UpdatePowerWords()
     if not UnitExists("target") then return end
-    for _, key in ipairs({ "left", "right" }) do
+    for _, key in ipairs(TEXT_KEYS) do
         local template = ns.db.text[key]
         if FrogLib.Unit.UsesPower(template) then
             ns.SetUnitText(self[key], template, "target")

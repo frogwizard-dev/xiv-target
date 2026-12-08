@@ -48,69 +48,81 @@ function Row:Layout()
         lineSpacing = shared.spacing + (shared.showTimer and 12 or 0) }
 end
 
-function Row:Signature(top)
-    local cfg = self.settings()
-    return cfg.mode .. "|" .. cfg.max .. "|" .. top
-end
-
--- top: how far below the anchor's bottom edge the icons start.
-function Row:Build(parent, anchor, top)
-    local cfg = self.settings()
-    AuraKit.Release(self.container)
-    self.container = nil
+-- One container per row for the whole session: the engine never frees an aura group's buttons (ten at a time),
+-- so a new container for each change left the old one's behind. It hangs from a holder of ours, placed before any
+-- group is added (a container with no rect never shows an aura) and moved instead of the container. Groups are
+-- only ever added: "mine" first, then others' debuffs and buffs the first time mode "all" wants them; after that
+-- the mode turns them on and off.
+function Row:Build(parent)
     local built = AuraKit.NewContainer(parent)
-    if not built then return end
-
-    built:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -top)
+    if not built then return false end
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(1, 1)
+    built:SetPoint("TOPLEFT", holder, "TOPLEFT")
     AuraKit.Flow(built, "TOPLEFT", "RIGHT", "DOWN")
-
-    wipe(self.styled)
-    local keys = {}
-    local layout = self:Layout()
-    local function Add(key, filter, harmful)
-        local ok, err = pcall(built.AddAuraGroup, built, key, filter, {
-            maxFrameCount = cfg.max, sortMethod = SORT, sortDirection = SORT_DIR,
-            initializeFrame = self:MakeInit(harmful), layout = layout,
-        })
-        if ok then keys[#keys + 1] = key else ns.Print("Couldn't set up status effects:", err) end
-    end
-    -- Your own debuffs first, like FFXIV; then everyone else's; then the unit's buffs.
-    Add("mine", "HARMFUL|PLAYER", true)
-    if cfg.mode == "all" then
-        Add("others", "HARMFUL|!PLAYER", true)
-        Add("buffs", "HELPFUL", false)
-    end
-    built:SetUnit(self.unit)
-    built:UpdateAllAuras()
-    self.container, self.keys = built, keys
-    self.signature = self:Signature(top)
+    self.container, self.holder, self.keys, self.has, self.on = built, holder, {}, {}, {}
+    return true
 end
 
--- top: as in Build. Where the container sits is part of what it's built with, so moving it
--- means building it again. width: how long a line gets before it wraps. off: its bar is off too.
--- A row that's off is unbound, so it reads nothing behind a hidden frame.
+function Row:AddGroup(key, filter, harmful)
+    local cfg = self.settings()
+    local ok, err = pcall(self.container.AddAuraGroup, self.container, key, filter, {
+        maxFrameCount = cfg.max, sortMethod = SORT, sortDirection = SORT_DIR,
+        initializeFrame = self:MakeInit(harmful), layout = self:Layout(),
+    })
+    if ok then
+        self.keys[#self.keys + 1] = key
+        self.has[key], self.on[key] = true, true
+    else
+        ns.Print("Couldn't set up status effects:", err)
+    end
+end
+
+-- top: how far below the anchor's bottom edge the icons start; width: how long a line gets before it wraps;
+-- off: its bar is off too. A row that's off is unbound, so it reads nothing behind a hidden frame.
 function Row:Apply(parent, anchor, top, width, off)
     local cfg = self.settings()
     if off or not cfg.enabled then
-        AuraKit.Release(self.container)
-        self.container = nil
+        if self.container and self.bound then
+            pcall(self.container.SetUnit, self.container, "none")
+            self.container:Hide()
+            self.bound = false
+        end
         return
     end
-    if not self.container or self.signature ~= self:Signature(top) then
-        self:Build(parent, anchor, top)
-    end
+    if not self.container and not self:Build(parent) then return end
     local container = self.container
-    if not container then return end
+    self.holder:ClearAllPoints()
+    self.holder:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -top)
+    -- Your own debuffs first, like FFXIV; then everyone else's; then the unit's buffs.
+    if not self.has.mine then self:AddGroup("mine", "HARMFUL|PLAYER", true) end
+    local all = cfg.mode == "all"
+    if all and not self.has.others then
+        self:AddGroup("others", "HARMFUL|!PLAYER", true)
+        self:AddGroup("buffs", "HELPFUL", false)
+    end
     local layout = self:Layout()
     for _, key in ipairs(self.keys) do
+        -- (Each switch makes the engine parse every aura again, so only on a change.)
+        local wanted = key == "mine" or all
+        if self.on[key] ~= wanted and pcall(container.SetAuraGroupEnabled, container, key, wanted) then
+            self.on[key] = wanted
+        end
+        pcall(container.SetAuraGroupMaxFrameCount, container, key, cfg.max)
         pcall(container.SetAuraGroupLayout, container, key, layout)
     end
     AuraKit.SetLineSize(container, width + 0.4)
     container:Show()
+    -- Bound last, once it has groups: the engine only listens for aura events then.
+    if not self.bound then
+        container:SetUnit(self.unit)
+        container:UpdateAllAuras()
+        self.bound = true
+    end
     for _, slot in ipairs(self.styled) do pcall(self.StyleButton, self, slot) end
 end
 
 -- The container is bound to a unit token; a new unit behind it needs a fresh parse.
 function Row:UnitChanged()
-    if self.container then pcall(self.container.UpdateAllAuras, self.container) end
+    if self.container and self.bound then pcall(self.container.UpdateAllAuras, self.container) end
 end

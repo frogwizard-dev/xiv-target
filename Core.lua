@@ -93,6 +93,7 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(_, event, addonName)
     if event == "ADDON_LOADED" and addonName == ADDON then
+        local fresh = XIVTargetDB == nil -- a new install: no "updated" line
         XIVTargetDB = XIVTargetDB or {}
         local db = XIVTargetDB
         -- 0.1 -> 0.2: thinner FFXIV defaults (only where the old default was never changed),
@@ -123,6 +124,7 @@ events:SetScript("OnEvent", function(_, event, addonName)
         end
         CopyDefaults(ns.defaults, db)
         ns.db = db
+        FrogLib.News.Add(ADDON, ns.news, XIVTargetDB, fresh, "/xiv")
     elseif event == "PLAYER_LOGIN" then
         ns.Target:Init()
         ns.Focus:Init()
